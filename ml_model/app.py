@@ -9,12 +9,14 @@ try:
     from .rule_based import rule_based_check
     from .check_html_js import get_page_content
     from .gemini_layer import analyze_phishing_url_gemini
+    from .allowlist import is_allowlisted
 except ImportError:
     # Direct execution (python ml_model/app.py) remains supported locally.
     from extract_fitur import subdomain_count, calculate_entropy, get_domain_age_days, is_ssl_valid, is_public_hosting
     from rule_based import rule_based_check
     from check_html_js import get_page_content
     from gemini_layer import analyze_phishing_url_gemini
+    from allowlist import is_allowlisted
 import json
 from pymongo.mongo_client import MongoClient
 from pymongo.server_api import ServerApi
@@ -72,6 +74,16 @@ def predict():
         url = data['url']
         print(f"Scanning URL: {url}")
 
+        # Layer 0: domain populer (Tranco top 10k) langsung dianggap aman
+        if is_allowlisted(url):
+            collection.insert_one({
+                "url": url,
+                "timestamp": datetime.now().isoformat(),
+                "source": "allowlist",
+                "is_phishing": False
+            })
+            return jsonify({"isPhishing": False, "source": "allowlist"})
+
         # Layer 1 untuk Rule-Based
         rule_result = rule_based_check(url)
         if rule_result["is_suspicious"]:
@@ -101,7 +113,8 @@ def predict():
         prob = onnx_probs[0][1]
         
         # Layer 3 untuk Gemini
-        if 0.1 <= prob <= 0.6:
+        # Rentang lebar agar skor ML yang meragukan dinilai ulang Gemini (model ML cenderung false positive).
+        if 0.1 <= prob <= 0.85:
             if GEMINI_API_KEY:
                 print("Memanggil Gemini AI untuk analisis lebih lanjut (kasus ambigu ML)...")
 
