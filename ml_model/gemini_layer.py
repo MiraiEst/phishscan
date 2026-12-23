@@ -1,9 +1,12 @@
+import os
 import json
 import requests
 from bs4 import BeautifulSoup
 
-GEMINI_MODEL = "gemini-2.5-flash"
-GEMINI_ENDPOINT = f"https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_MODEL}:generateContent"
+# Ganti model lewat GEMINI_MODEL di .env; model harus mendukung thinkingLevel.
+def gemini_endpoint():
+    model = os.getenv("GEMINI_MODEL", "gemini-helium")
+    return f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 
 def get_page_content(url):
     try:
@@ -37,7 +40,6 @@ def analyze_phishing_url_gemini(api_key: str, url: str) -> dict:
     js_snippet = content.get("javascript", "")[:2000]
 
     prompt = f"""
-    Bayangkan anda adalah Gemini model 2.5 Flash dan anda sekarang harus bisa berpikir dan bertindak seperti Gemini model 2.5 Flash.
     Tugas Anda adalah menganalisis apakah URL berikut merupakan URL phishing atau bukan, hanya berdasarkan strukturnya (tanpa mengakses kontennya).
     Analisislah URL berikut:
     URL: {url}
@@ -77,9 +79,12 @@ def analyze_phishing_url_gemini(api_key: str, url: str) -> dict:
     
     try:
         api_response = requests.post(
-            GEMINI_ENDPOINT,
+            gemini_endpoint(),
             params={"key": api_key},
-            json={"contents": [{"parts": [{"text": prompt}]}]},
+            json={
+                "contents": [{"parts": [{"text": prompt}]}],
+                "generationConfig": {"thinkingConfig": {"thinkingLevel": "medium"}},
+            },
             timeout=30,
         )
         api_response.raise_for_status()
