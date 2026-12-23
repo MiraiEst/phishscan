@@ -109,6 +109,10 @@ def predict():
                 
                 print(f"  Respon Gemini: is_phishing={result.get('is_phishing', 'N/A')}, confidence={result.get('confidence', 'N/A')}")
 
+            if GEMINI_API_KEY and result.get("confidence") in ("error", "gagal_parse"):
+                # Gemini gagal: jangan anggap aman, pakai hasil ML di bawah.
+                print(f"  Gemini gagal, memakai hasil ML: {result.get('advice')}")
+            elif GEMINI_API_KEY:
                 #Insert ke Database untuk Gemini
                 log_data = {
                     "url": url,

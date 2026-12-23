@@ -3,10 +3,35 @@ import json
 import requests
 from bs4 import BeautifulSoup
 
-# Ganti model lewat GEMINI_MODEL di .env; model harus mendukung thinkingLevel.
-def gemini_endpoint():
-    model = os.getenv("GEMINI_MODEL", "gemini-helium")
-    return f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+# Model utama lalu cadangan (keduanya tier gratis); bisa diganti lewat .env. Harus mendukung thinkingLevel.
+def gemini_models():
+    return [
+        os.getenv("GEMINI_MODEL", "gemini-helium"),
+        os.getenv("GEMINI_FALLBACK_MODEL", "gemini-3.5-flash-lite"),
+    ]
+
+def call_gemini(api_key, prompt):
+    """Coba model utama; jika server penuh (503), kuota habis (429) atau timeout, pakai model cadangan."""
+    for i, model in enumerate(gemini_models()):
+        last = i == len(gemini_models()) - 1
+        try:
+            response = requests.post(
+                f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+                headers={"x-goog-api-key": api_key},  # bukan ?key=, agar key tidak bocor di pesan error
+                json={
+                    "contents": [{"parts": [{"text": prompt}]}],
+                    "generationConfig": {"thinkingConfig": {"thinkingLevel": "low"}},
+                },
+                timeout=25,
+            )
+        except requests.Timeout:
+            if last:
+                raise
+            continue
+        if response.status_code in (429, 503) and not last:
+            continue
+        response.raise_for_status()
+        return response.json()
 
 def get_page_content(url):
     try:
@@ -78,17 +103,7 @@ def analyze_phishing_url_gemini(api_key: str, url: str) -> dict:
     """
     
     try:
-        api_response = requests.post(
-            gemini_endpoint(),
-            params={"key": api_key},
-            json={
-                "contents": [{"parts": [{"text": prompt}]}],
-                "generationConfig": {"thinkingConfig": {"thinkingLevel": "medium"}},
-            },
-            timeout=30,
-        )
-        api_response.raise_for_status()
-        response_json = api_response.json()
+        response_json = call_gemini(api_key, prompt)
         response_text = response_json["candidates"][0]["content"]["parts"][0]["text"].strip()
 
         if response_text.startswith("```json"):
